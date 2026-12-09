@@ -736,7 +736,11 @@ void handleOtaUpload() {
 void finishOta() {
   bool success = otaFiles == 1 && otaReady && !otaFailed;
   if (success) {
+#ifdef ESP32
+    success = Update.write(&firmware.lastByte, 1) == 1 && Update.end(true);
+#else
     success = Update.write(&firmware.lastByte, 1) == 1 && Update.end(false);
+#endif
     if (!success) failOta("Firmware commit failed");
   }
   server.sendHeader("Connection", "close");

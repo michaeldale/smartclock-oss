@@ -21,6 +21,7 @@ static constexpr uint32_t OTA_DATA_ADDR   = 0xe000;
 static constexpr uint32_t APP0_ADDR       = 0x10000;
 static constexpr uint32_t MAX_APP_SIZE    = 0x150000;
 static constexpr uint32_t STAGING_ADDR    = 0x200000;
+static constexpr uint32_t SPIFFS_ADDR     = 0x2b0000;
 static constexpr uint32_t SECTOR_SIZE     = 0x1000;
 
 static uint32_t s_erased_to = STAGING_ADDR;
@@ -57,6 +58,10 @@ extern "C" __attribute__((noinline)) IRAM_ATTR void commit_and_reboot(uint32_t i
 
   esp_rom_spiflash_erase_sector(OTA_DATA_ADDR / SECTOR_SIZE);
   esp_rom_spiflash_erase_sector((OTA_DATA_ADDR + SECTOR_SIZE) / SECTOR_SIZE);
+
+  // Clear LittleFS superblock sectors so Stage 2 sees unformatted flash instead of staging data.
+  esp_rom_spiflash_erase_sector(SPIFFS_ADDR / SECTOR_SIZE);
+  esp_rom_spiflash_erase_sector((SPIFFS_ADDR + SECTOR_SIZE) / SECTOR_SIZE);
 
   esp_rom_software_reset_system();
   for (;;) {}

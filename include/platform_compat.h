@@ -10,6 +10,7 @@
   #include <Update.h>
   #include <esp_system.h>
   #include <esp_mac.h>
+  #include <esp_partition.h>
 
   using PlatformWebServer = WebServer;
   #ifndef ENC_TYPE_NONE
@@ -35,6 +36,28 @@
   }
 
   inline bool platformLittleFsBegin() {
+    // Scrub unformatted non-0xFF debris (e.g. from Stage 1 OTA staging) so LittleFS
+    // fails cleanly instead of tripping the single-core 300 ms Interrupt WDT.
+    const esp_partition_t* part = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+    if (part && part->size >= 8192) {
+      uint8_t hdr0[16] = {};
+      if (esp_partition_read(part, 0, hdr0, sizeof(hdr0)) == ESP_OK) {
+        bool allFf = true;
+        for (size_t i = 0; i < sizeof(hdr0); ++i) {
+          if (hdr0[i] != 0xff) { allFf = false; break; }
+        }
+        bool hasMagic0 = (memcmp(hdr0 + 8, "littlefs", 8) == 0);
+        if (!allFf && !hasMagic0) {
+          uint8_t hdr1[16] = {};
+          bool hasMagic1 = (esp_partition_read(part, 4096, hdr1, sizeof(hdr1)) == ESP_OK &&
+                            memcmp(hdr1 + 8, "littlefs", 8) == 0);
+          if (!hasMagic1) {
+            esp_partition_erase_range(part, 0, 8192);
+          }
+        }
+      }
+    }
     return LittleFS.begin(false);
   }
 
