@@ -1,7 +1,6 @@
 #include "weather.h"
 #include <algorithm>
-#include <ESP8266WiFi.h>
-#include <ESP8266HTTPClient.h>
+#include "platform_compat.h"
 #include <ArduinoJson.h>
 #include "config.h"
 

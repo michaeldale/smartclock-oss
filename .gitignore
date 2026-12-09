@@ -23,3 +23,9 @@ secrets.ini
 
 # Release images (scripts/make_release.py)
 release/
+
+# ESP-IDF / pioarduino generated artifacts
+.dummy/
+managed_components/
+sdkconfig.defaults
+sdkconfig.sdc2_stage1

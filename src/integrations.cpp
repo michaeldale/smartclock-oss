@@ -1,15 +1,13 @@
 #include "integrations.h"
-#include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
+#include "platform_compat.h"
 #include <ArduinoJson.h>
-#include <LittleFS.h>
 #include <PubSubClient.h>
 #include "config.h"
 #include "faces.h"
 #include "weather.h"
 
 // ---- From main.cpp
-extern ESP8266WebServer server;
+extern PlatformWebServer server;
 extern bool storageReady, recoveryMode, brightnessDirty, backlightOff;
 extern uint32_t faceSince;
 bool requestAuthorized();
@@ -182,7 +180,7 @@ void handleIntegrations() {   // GET: signed-in view; POST action=newkey: regene
   if (!requireAuth()) return;
   if (server.method() == HTTP_POST && server.arg("action") == "newkey") {
     char key[33];
-    for (int i = 0; i < 4; ++i) snprintf(key + i * 8, 9, "%08x", (unsigned)ESP.random());
+    for (int i = 0; i < 4; ++i) snprintf(key + i * 8, 9, "%08x", (unsigned)platformRandom());
     cfg.apiKey = key;
     if (!saveConfig()) { server.send(503, "text/plain", "Settings could not be saved"); return; }
   }
@@ -256,7 +254,7 @@ bool mqttReconnect = false;
 String mqttLastError = "off";
 
 String base() { return cfg.mqttBase.length() ? cfg.mqttBase : deviceHost(); }
-String nodeId() { char id[16]; snprintf(id, sizeof(id), "sc_%06x", (unsigned)(ESP.getChipId() & 0xffffff)); return id; }
+String nodeId() { char id[16]; snprintf(id, sizeof(id), "sc_%06x", (unsigned)(platformChipId() & 0xffffff)); return id; }
 
 String faceLabel() {
   if (cfg.theme == FACE_CUSTOM) return cfg.customFace;
@@ -350,14 +348,14 @@ uint32_t customFacesVersion() { return facesVersion; }
 int customFaceCount() {
   if (!storageReady) return 0;
   int n = 0;
-  Dir dir = LittleFS.openDir("/faces");
+  PlatformDir dir = platformOpenDir("/faces");
   while (dir.next()) if (dir.isFile() && dir.fileName().endsWith(".json")) n++;
   return n;
 }
 
 String customFaceAt(int index) {
   if (!storageReady) return "";
-  Dir dir = LittleFS.openDir("/faces");
+  PlatformDir dir = platformOpenDir("/faces");
   int n = 0;
   while (dir.next()) {
     if (!dir.isFile() || !dir.fileName().endsWith(".json")) continue;

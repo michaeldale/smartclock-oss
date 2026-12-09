@@ -4,8 +4,16 @@
 #include "faces.h"
 #include <Arduino.h>
 #include <algorithm>
-#include <LittleFS.h>
+#include "platform_compat.h"
+#ifdef BOARD_SDC2
+#define CONFIG_IDF_TARGET_ESP32C3 1
+#endif
+#include "tft_c2_shim.h"
 #include <TFT_eSPI.h>
+#include "tft_c2_unshim.h"
+#ifdef BOARD_SDC2
+#undef CONFIG_IDF_TARGET_ESP32C3
+#endif
 #include <tjpgd.h>   // the decoder core only: the TJpg_Decoder wrapper links SPIFFS (~32 KB)
 #include "config.h"
 #include "weather.h"
@@ -494,7 +502,7 @@ bool isPhoto(const String& name) {
 }
 
 String photoAt(int index) {   // index modulo the number of photos
-  Dir dir = LittleFS.openDir("/photo");
+  PlatformDir dir = platformOpenDir("/photo");
   int n = 0;
   String first;
   while (dir.next()) {
@@ -750,7 +758,7 @@ void facePhotosChanged() { photosCached = -1; dirty = true; }
 int photoCount() {
   if (photosCached < 0) {
     photosCached = 0;
-    Dir dir = LittleFS.openDir("/photo");
+    PlatformDir dir = platformOpenDir("/photo");
     while (dir.next()) if (dir.isFile() && isPhoto(dir.fileName()) && photoEnabled(dir.fileName())) photosCached++;
   }
   return photosCached;

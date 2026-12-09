@@ -74,11 +74,25 @@ write_if_changed(os.path.join(generated, "web_index.h"), "\n".join([
 print("build_options: web/index.html %d bytes -> %d gzipped" % (len(html), len(packed)))
 env.Append(CPPPATH=[generated])
 
+# ---- TFT_eSPI v2.5.43 lacks an ESP32-C2 branch and falls back to the Xtensa ESP32
+# driver; scope CONFIG_IDF_TARGET_ESP32C3 strictly to TFT_eSPI to select its RISC-V
+# GPIO/SPI2 driver without affecting the ESP32-C2 Arduino core.
+if env.subst("$PIOENV") == "sdc2":
+    shim = os.path.join(env.subst("$PROJECT_DIR"), "include", "tft_c2_shim.h")
+    def tft_espi_c3_driver(env, node):
+        return env.Object(
+            node,
+            CPPDEFINES=list(env.get("CPPDEFINES", [])) + [("CONFIG_IDF_TARGET_ESP32C3", 1)],
+            CCFLAGS=list(env.get("CCFLAGS", [])) + ["-include", shim],
+        )
+
+    env.AddBuildMiddleware(tft_espi_c3_driver, "*/TFT_eSPI/*")
+
 # ---- Size guard. The stock layout (4m3m, matched by platformio.ini) leaves 1 MB for the
 # running sketch plus the staged OTA copy, so an image must fit twice, sector-rounded,
 # with the updater's one-sector margin. 0x7e000 keeps a sector of slack below that.
-# The first flash through the stock updater allows ~0x87000 (1 MB - stock's 0x78000).
-MAX_IMAGE = 0x7E000
+# The SDC2 target uses dual 768 KB (0xC0000) OTA slots, so 0xBE000 leaves 8 KB slack.
+MAX_IMAGE = 0x14E000 if env.subst("$PIOENV") == "sdc2" else 0x7E000
 
 
 def check_size(target, source, env):
