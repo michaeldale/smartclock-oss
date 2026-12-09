@@ -6,15 +6,12 @@
 // are in faces.cpp; Open-Meteo weather fetching is in weather.cpp.
 
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
-#include <ESP8266HTTPClient.h>
-#include <ESP8266mDNS.h>
+#include "platform_compat.h"
 #include <DNSServer.h>
 #include <EEPROM.h>
-#include <LittleFS.h>
+#include "tft_c2_shim.h"
 #include <TFT_eSPI.h>
-#include <Updater.h>
+#include "tft_c2_unshim.h"
 #include <time.h>
 #include <algorithm>
 #include "pins.h"
@@ -36,7 +33,7 @@ TFT_eSPI& clockDisplay() {
   static TFT_eSPI panel;
   return panel;
 }
-ESP8266WebServer server(80);
+PlatformWebServer server(80);
 DNSServer dns;
 Config cfg;
 
@@ -53,7 +50,7 @@ Config cfg;
 // the router can list the clock by name (mDNS does not cross subnets).
 String deviceHost() {
   char name[20];
-  snprintf(name, sizeof(name), "smartclock-%06x", (unsigned)(ESP.getChipId() & 0xffffff));
+  snprintf(name, sizeof(name), "smartclock-%06x", (unsigned)(platformChipId() & 0xffffff));
   return name;
 }
 
@@ -68,10 +65,18 @@ constexpr uint32_t BOOT_MAGIC = 0x53434c4b;
 // STARTING: a reset during optional startup forces recovery next boot.
 // RECOVERY_DISPLAY: a reset while recovery starts the panel skips the panel next boot.
 enum BootState : uint32_t { BOOT_CLEAN = 0, BOOT_STARTING = 1, BOOT_RECOVERY_DISPLAY = 2 };
+#ifdef ESP32
+__NOINIT_ATTR BootMarker rtcBootMarker;
+void markBoot(BootState state) {
+  rtcBootMarker.magic = BOOT_MAGIC;
+  rtcBootMarker.state = state;
+}
+#else
 void markBoot(BootState state) {
   BootMarker marker{BOOT_MAGIC, state};
   ESP.rtcUserMemoryWrite(32, reinterpret_cast<uint32_t*>(&marker), sizeof(marker));
 }
+#endif
 
 // Three consecutive boots that each end within 10 s (quick power cycles, or a crash
 // loop) force recovery. RTC memory is lost on power-off, so the count lives in the
@@ -133,7 +138,7 @@ bool storePassword(const String& p) {
   EEPROM.begin(SPI_FLASH_SEC_SIZE);
   for (int i = 0; i < 4; ++i) EEPROM.write(PASS_ADDR + i, uint8_t(PASS_MAGIC >> (8 * i)));
   for (size_t i = 0; i <= PASS_MAX; ++i) EEPROM.write(PASS_ADDR + 4 + i, i < p.length() ? p[i] : 0);
-  return EEPROM.end();
+  return platformEepromEnd(EEPROM);
 }
 
 void loadPassword() {
@@ -148,7 +153,7 @@ void loadPassword() {
   // 10 characters from a 31-letter alphabet without 0/o, 1/i/l: ~49 bits.
   static const char alphabet[] = "23456789abcdefghjkmnpqrstuvwxyz";
   p = "";
-  for (int i = 0; i < 10; ++i) p += alphabet[ESP.random() % (sizeof(alphabet) - 1)];
+  for (int i = 0; i < 10; ++i) p += alphabet[platformRandom() % (sizeof(alphabet) - 1)];
   storePassword(p);
   devicePassword = p;
 }
@@ -189,8 +194,7 @@ bool isNight(const struct tm& t) {
 // ---------------------------- Display ---------------------------------------
 void displayBegin() {
   displayReady = true;
-  pinMode(PIN_BACKLIGHT, OUTPUT);
-  analogWriteRange(BL_PWM_RANGE);
+  platformInitBacklight(PIN_BACKLIGHT);
   setBacklight(0);                   // off during init (avoid flash of noise)
   clockDisplay().init();
   clockDisplay().setRotation(0);                // stock boots rotation 0, offset (0,0)
@@ -264,7 +268,11 @@ void handleWeatherSync() {
 // ---------------------------- Time ------------------------------------------
 // A POSIX TZ rule lets libc apply daylight saving; a bare offset (stock) cannot.
 void applyTime() {
+#ifdef ESP32
+  if (!cfg.tz.isEmpty()) configTzTime(cfg.tz.c_str(), cfg.ntp.c_str());
+#else
   if (!cfg.tz.isEmpty()) configTime(cfg.tz.c_str(), cfg.ntp.c_str());
+#endif
   else configTime(cfg.timezoneMin * 60, 0, cfg.ntp.c_str());
 }
 
@@ -324,7 +332,7 @@ void handleLogin() {
   loginFails = 0;
   endReveal();   // signed in: the password has done its job, take it off the clock
   char token[33];
-  for (int i = 0; i < 4; ++i) snprintf(token + i * 8, 9, "%08x", (unsigned)ESP.random());
+  for (int i = 0; i < 4; ++i) snprintf(token + i * 8, 9, "%08x", (unsigned)platformRandom());
   static int next = 0;
   sessions[next] = token;
   next = (next + 1) % SESSIONS;
@@ -572,8 +580,8 @@ void handlePhotoUpload() {
     if (!storageReady || recoveryMode) { photoError = "Storage unavailable"; return; }
     String name = photoName(up.filename);
     if (name.isEmpty()) { photoError = "Only .jpg photos can be uploaded"; return; }
-    FSInfo fs; LittleFS.info(fs);
-    if (fs.totalBytes - fs.usedBytes < PHOTO_MAX + PHOTO_FREE_MARGIN) { photoError = "Storage is full"; return; }
+    size_t fsTotal = 0, fsUsed = 0; platformFsInfo(fsTotal, fsUsed);
+    if (fsTotal - fsUsed < PHOTO_MAX + PHOTO_FREE_MARGIN) { photoError = "Storage is full"; return; }
     LittleFS.mkdir("/photo");
     photoPath = "/photo/" + name;
     photoFile = LittleFS.open(photoPath, "w");
@@ -600,15 +608,15 @@ void handlePhotoList() {
   JsonDocument doc;
   JsonArray files = doc["files"].to<JsonArray>();
   if (storageReady) {
-    Dir dir = LittleFS.openDir("/photo");
+    PlatformDir dir = platformOpenDir("/photo");
     while (dir.next()) {
       if (!dir.isFile()) continue;
       JsonObject f = files.add<JsonObject>();
       f["name"] = dir.fileName(); f["size"] = dir.fileSize(); f["enabled"] = photoEnabled(dir.fileName());
     }
     doc["interval"] = cfg.photoInterval;
-    FSInfo fs; LittleFS.info(fs);
-    doc["total"] = fs.totalBytes; doc["used"] = fs.usedBytes;
+    size_t fsTotal = 0, fsUsed = 0; platformFsInfo(fsTotal, fsUsed);
+    doc["total"] = fsTotal; doc["used"] = fsUsed;
   }
   String out; serializeJson(doc, out);
   server.send(200, "application/json", out);
@@ -621,7 +629,7 @@ void handlePhotoList() {
 bool servePhoto() {
   String uri = server.uri();
   if (!uri.startsWith("/photo/") || server.method() != HTTP_GET) return false;
-  String name = ESP8266WebServer::urlDecode(uri.substring(7));
+  String name = PlatformWebServer::urlDecode(uri.substring(7));
   if (!storageReady || name.isEmpty() || name.indexOf('/') >= 0 || name == "." || name == "..") return false;
   File f = LittleFS.open("/photo/" + name, "r");
   if (!f || f.isDirectory()) return false;
@@ -640,7 +648,7 @@ void handlePhotoDelete() {
   String name = server.arg("name");
   bool listed = false;
   if (name.length() && name.indexOf('/') < 0 && name != "." && name != "..") {
-    Dir dir = LittleFS.openDir("/photo");
+    PlatformDir dir = platformOpenDir("/photo");
     while (!listed && dir.next()) listed = dir.isFile() && dir.fileName() == name;
   }
   if (!listed || !LittleFS.remove("/photo/" + name)) { server.send(404, "text/plain", "No such photo"); return; }
@@ -690,14 +698,22 @@ void handleOtaUpload() {
       uint32_t freeSpace = ESP.getFreeSketchSpace();
       size_t capacity = freeSpace > 0x1000 ? (freeSpace - 0x1000) & 0xfffff000 : 0;
       if (!firmware.headerValid(capacity)) { failOta("Unsupported image or invalid image length"); return; }
+#ifdef ESP32
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) { failOta("Cannot stage firmware"); return; }
+#else
       if (!Update.begin(firmware.expectedSize, U_FLASH)) { failOta("Cannot stage firmware"); return; }
+#endif
       otaStarted = true;
       if (Update.write(firmware.prefix, FirmwareValidation::prefixSize - 1) != FirmwareValidation::prefixSize - 1) {
         failOta("Firmware staging failed"); return;
       }
     }
     if (size) {
+#ifdef ESP32
+      if (size > firmware.maxCapacity - firmware.received) { failOta("Image exceeds partition capacity"); return; }
+#else
       if (size > firmware.expectedSize - firmware.received) { failOta("Image exceeds declared length"); return; }
+#endif
       uint8_t previous = firmware.lastByte;
       firmware.consume(data, size);
       if (Update.write(&previous, 1) != 1 ||
@@ -757,7 +773,12 @@ void setupRoutes() {
   server.on("/api/settings/import", HTTP_POST, handleSettingsImport);
   server.on("/api/settings/reset", HTTP_POST, handleSettingsReset);
   server.on("/api/wifi/forget", HTTP_POST, handleWifiForget);
+#ifdef ESP32
+  static const char* collectHdrs[] = {"Cookie", "X-Api-Key"};
+  server.collectHeaders(collectHdrs, 2);   // sessions; the faces API key
+#else
   server.collectHeaders("Cookie", "X-Api-Key");   // sessions; the faces API key
+#endif
   integrationsRoutes();
   server.onNotFound([]{
     if (servePhoto()) return;
@@ -773,15 +794,24 @@ void setupRoutes() {
 // 4-way handshake timed out. 0 = none. The settings page explains the codes.
 volatile int staReason = 0;
 int staFailReason = 0;
+#ifndef ESP32
 WiFiEventHandler staDisconnected;
+#endif
 
 void startAP() {
   mode = MODE_AP;
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false); // serviceSta() owns retries (see below).
   WiFi.mode(WIFI_AP_STA); // Keep recovery accessible even when the router disappears.
+#ifdef ESP32
+  WiFi.setHostname(deviceHost().c_str());
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    staReason = info.wifi_sta_disconnected.reason;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+#else
   WiFi.hostname(deviceHost());   // DHCP hostname: lets the router name the clock
   staDisconnected = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected& e) { staReason = e.reason; });
+#endif
   WiFi.softAPConfig(IPAddress(192,168,4,1), IPAddress(192,168,4,1), IPAddress(255,255,255,0));
   restartAP();
   dns.start(53, "*", WiFi.softAPIP());
@@ -811,7 +841,9 @@ String staFailText() {
   switch (staFail) {
     case -1:                return "";
     case WL_NO_SSID_AVAIL:  return F("network not found");
+#ifndef ESP32
     case WL_WRONG_PASSWORD: return F("wrong password");
+#endif
     case WL_CONNECT_FAILED: return F("connection refused");
     default:                return F("no answer");
   }
@@ -870,8 +902,12 @@ void drawRecoveryScreen() {
 void startOptionalServices() {
   optionalStarted = true;
   markBoot(BOOT_STARTING); // A reset/crash during optional startup forces the next boot into recovery.
+#ifdef ESP32
+  storageReady = platformLittleFsBegin();
+#else
   LittleFS.setConfig(LittleFSConfig(false));
   storageReady = LittleFS.begin();
+#endif
   if (!storageReady) {
     // Preserve unknown data; recovery serves OTA (and an explicit format) from PROGMEM.
     storageMountFailed = recoveryMode = true;
@@ -883,8 +919,10 @@ void startOptionalServices() {
   displayBegin();
   drawSetupScreen();
   // The unit may have no button fitted; GPIO4 is never used to choose recovery.
+#if PIN_BUTTON >= 0
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_BUTTON), onButton, FALLING);
+#endif
   if (!cfg.ssid.isEmpty()) staConfigure(cfg.ssid, cfg.password);
   else staConfigure(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 }
@@ -896,7 +934,7 @@ void handleStatus() {
   doc["storageMountFailed"] = storageMountFailed;
   doc["version"] = FW_VERSION; doc["build"] = FW_BUILD; doc["uptime"] = millis() / 1000; doc["heap"] = ESP.getFreeHeap();
   doc["heapLow"] = heapLow;   // (getMaxFreeBlockSize() would add 1.6 KB of umm stats)
-  doc["resetReason"] = ESP.getResetReason();
+  doc["resetReason"] = platformResetReason();
   bool linked = WiFi.status() == WL_CONNECTED;
   doc["connected"] = linked;
   doc["ssid"] = linked ? WiFi.SSID() : staSsid;
@@ -963,7 +1001,7 @@ void recoveryLoop() {
 // on start), then advertises the web UI with a few identifying TXT records.
 void serviceMdns() {
   static bool started = false;
-  if (started) { MDNS.update(); return; }
+  if (started) { platformMdnsUpdate(); return; }
   if (WiFi.status() != WL_CONNECTED || millis() - bootStarted < 1500) return;
   if (ESP.getFreeHeap() < MDNS_MIN_HEAP) return;
   String host = deviceHost();
@@ -971,7 +1009,11 @@ void serviceMdns() {
   MDNS.addService("http", "tcp", 80);
   MDNS.addServiceTxt("http", "tcp", "model", "SmartClock-OSS");
   MDNS.addServiceTxt("http", "tcp", "version", FW_VERSION);
+#ifdef BOARD_SDC2
+  MDNS.addServiceTxt("http", "tcp", "board", "SDC2 (GeekMagic SmallTV-Ultra)");
+#else
   MDNS.addServiceTxt("http", "tcp", "board", "SD Pro (GeekMagic-style)");
+#endif
   MDNS.addServiceTxt("http", "tcp", "api", "smartclock-oss");
   MDNS.addServiceTxt("http", "tcp", "path", "/");
   started = true;
@@ -980,18 +1022,23 @@ void serviceMdns() {
 // ---------------------------- setup / loop ----------------------------------
 void setup() {
   // No Serial.begin(): nothing is printed, and leaving it out drops the UART driver.
-  BootMarker marker{};
   BootState previous = BOOT_CLEAN;
+#ifdef ESP32
+  if (rtcBootMarker.magic == BOOT_MAGIC &&
+      (rtcBootMarker.state == BOOT_STARTING || rtcBootMarker.state == BOOT_RECOVERY_DISPLAY))
+    previous = BootState(rtcBootMarker.state);
+#else
+  BootMarker marker{};
   if (ESP.rtcUserMemoryRead(32, reinterpret_cast<uint32_t*>(&marker), sizeof(marker)) &&
       marker.magic == BOOT_MAGIC &&
       (marker.state == BOOT_STARTING || marker.state == BOOT_RECOVERY_DISPLAY))
     previous = BootState(marker.state);
+#endif
   markBoot(BOOT_CLEAN);
   // Only a power-on or external reset is part of the power-cycle gesture. Crashes,
   // watchdog resets and our own restarts clear the count; the RTC marker above is
   // what catches a crash during startup.
-  const rst_info* reset = ESP.getResetInfoPtr();
-  bool powerOn = reset && (reset->reason == REASON_DEFAULT_RST || reset->reason == REASON_EXT_SYS_RST);
+  bool powerOn = platformIsPowerOnReset();
   bool powerCycled = false;
   if (powerOn) powerCycled = countPowerCycle();
   else clearPowerCycles();
