@@ -1,7 +1,8 @@
 # SmartClock-OSS
 
-Open replacement firmware for the "Smart Weather Clock" sold as **SD Pro**: a small
-ESP8266 desk clock with a 240×240 IPS screen, and a GeekMagic-style clone. It is written
+Open replacement firmware for the "Smart Weather Clock" sold as **SD Pro** (ESP8266)
+and the **GeekMagic SmallTV Ultra / SDC2** (ESP32-C2 / ESP8684): small desk clocks with a
+240×240 IPS screen. It is written
 from scratch from a reverse-engineering of the stock firmware; no vendor code is reused.
 You install it from the clock's own update page. No cables, soldering or opening the case
 are needed.
@@ -51,18 +52,18 @@ your light or dark mode, and needs no internet connection on the setup network.
 
 | Device | Status |
 |---|---|
-| "Smart Weather Clock" **SD Pro**, stock firmware V1.0.6 | Tested: installed from the stock update page and updated since |
-| SD Pro, stock firmware V1.0.4 | Same flash layout as V1.0.6 (checked from the image); not tested on a device |
-| GeekMagic SmallTV, SmallTV Ultra and other models | **Not supported.** Different boards and pin-outs |
-
-Your clock's update page should say *"Please use the firmware of SD PRO"*. If it does not,
-this firmware is not for your clock.
+| "Smart Weather Clock" **SD Pro** (ESP8266), stock firmware V1.0.6 | Tested: installed from the stock update page and updated since |
+| SD Pro (ESP8266), stock firmware V1.0.4 | Same flash layout as V1.0.6 (checked from the image); not tested on a device |
+| GeekMagic **SmallTV Ultra** / **SDC2** (ESP32-C2 / ESP8684) | Tested: non-destructive two-stage OTA from stock firmware |
+| GeekMagic SmallTV (ESP8266) and other models | **Not supported.** Different boards and pin-outs |
 
 ## Install
 
 > **Read first.** Going back to the original firmware is not possible over WiFi. It needs a
 > USB-serial adapter wired to the board. Keep the clock powered during the update. If
 > something goes wrong after installing, see [Recovery](#recovery).
+
+### SD Pro (ESP8266)
 
 1. Download **`SDPro_SmartClockOSS_v<version>.bin`** from the
    [latest release](../../releases/latest). Keep the file name: the stock update page only
@@ -71,8 +72,24 @@ this firmware is not for your clock.
    starts), and find **Firmware Update (OTA)**.
 3. Choose the downloaded file and press **Start Update**. Confirm, then wait for
    "Update Success". The clock restarts by itself within about 30 seconds.
+
+### SmallTV Ultra / SDC2 (ESP32-C2 / ESP8684)
+
+No opening of the case or soldering is needed; installation uses a two-stage loader:
+
+1. Download **`sdc2_stage1.bin`** and **`sdc2_stage2.bin`** from the
+   [latest release](../../releases/latest).
+2. Open the clock's stock web page and upload **`sdc2_stage1.bin`** via **Firmware Update
+   (OTA)** (or `curl -F "update=@sdc2_stage1.bin" http://<clock-ip>/update_ota`). Stage 1
+   installs into `ota_1` and reboots into an open setup AP.
+3. Connect to the Stage 1 WiFi network, open **[http://192.168.4.1/](http://192.168.4.1/)**, and upload
+   **`sdc2_stage2.bin`**. Stage 1 stages the image above `ota_1`, writes the new partition
+   table, and reboots into SmartClock-OSS.
+
+### First-time setup (both models)
+
 4. On your phone or computer, join the WiFi network **Smart Weather Clock** with the
-   password shown on the clock, and open **http://192.168.4.1/**. Sign in with the same
+   password shown on the clock, and open **[http://192.168.4.1/](http://192.168.4.1/)**. Sign in with the same
    password.
 5. In the **WiFi** card, pick your network, enter its password, and press
    **Connect & restart**.
@@ -113,11 +130,18 @@ More detail: [docs/MIGRATION.md](docs/MIGRATION.md).
 Requires [PlatformIO](https://platformio.org/).
 
 ```bash
-pio run
+# ESP8266 (SD Pro)
+pio run -e esp12e
+
+# ESP32-C2 (SmallTV Ultra / SDC2 two-stage OTA + full image)
+pio run -e sdc2_stage1 -e sdc2
 ```
 
-The image is `.pio/build/esp12e/firmware.bin`. The build fails if the image would be too
-large to update over the air (about 504 KB). Offline tests:
+- ESP8266 image: `.pio/build/esp12e/firmware.bin` (fails if larger than ~504 KB OTA limit).
+- ESP32-C2 images: `.pio/build/sdc2_stage1/firmware.bin`, `.pio/build/sdc2/firmware.bin`,
+  and `.pio/build/sdc2/firmware.factory.bin` (for `0x0` serial recovery).
+
+Offline tests:
 
 ```bash
 python tests/run_safety_tests.py
