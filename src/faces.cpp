@@ -11,6 +11,7 @@
 #include "weather.h"
 #include "integrations.h"
 #include <ArduinoJson.h>
+#include <ESP8266WiFi.h>
 
 TFT_eSPI& clockDisplay();   // main.cpp
 static TFT_eSPI& D() { return clockDisplay(); }
@@ -585,6 +586,7 @@ String fieldValue(const String& key, const struct tm& t) {
   char b[24];
   auto num = [&](int v) { snprintf(b, sizeof(b), "%d", v); return String(b); };
   auto two = [&](int v) { snprintf(b, sizeof(b), "%02d", v); return String(b); };
+  if (key == "ip") { return WiFi.localIP().toString(); }
   if (key == "time") { smallTime(b, sizeof(b), t); return b; }
   if (key == "hh") { snprintf(b, sizeof(b), cfg.hour12 ? "%d" : "%02d", clockHour(t)); return b; }
   if (key == "mm") return two(t.tm_min);
