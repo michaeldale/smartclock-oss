@@ -75,7 +75,7 @@ static void fresh(int face, const struct tm& t, const std::string& name) {
 
 int main(int argc, char** argv) {
   outDir = argc > 1 ? argv[1] : ".";
-  const char* names[] = {"classic", "weather", "photo", "dial", "simple", "forecast", "flip"};
+  const char* names[] = {"classic", "weather", "photo", "dial", "simple", "forecast", "flip", "calendar"};
   setWeather("03d", "Clouds", "scattered clouds", 21.4f);
   setForecast({"10d", "01d", "04d", "11d"});
 

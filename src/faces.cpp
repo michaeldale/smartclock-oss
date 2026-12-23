@@ -27,6 +27,7 @@ const char* const DAY_SHORT[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"
 const char* const MONTH_LONG[] = {"January", "February", "March", "April", "May", "June", "July",
                                   "August", "September", "October", "November", "December"};
 const char* const MONTH_SHORT[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+const char* const WEEKDAY_SHORT[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
 
 int drawnFace = -1;      // -2 = "setting the time" screen
 bool dirty = true;
@@ -364,6 +365,94 @@ void forecast(const struct tm& t, bool force) {
     }
   }
 }
+
+
+
+bool isLeapYear(int year) {
+  return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+int getDaysInMonth(int month, int year) {
+  const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month == 1 && isLeapYear(year)) return 29; // February
+  return days[month];
+}
+
+
+// ---- 7 Calendar: full month ---------------------------------------------------
+void calendar(const struct tm& t, bool force, int font = 4) {
+  static int day_flag = -1, min_flag = -1;
+  if (force) { day_flag = min_flag = -1; }
+  // Check parameters: font = either 2 or 4.
+  // 6, 8 are too big for calendar
+  font = (font == 2 or font == 4) ? font : 4;
+  char tb[8];
+  int hfont = D().fontHeight(font);
+  int DW = 34; // day-block width, = 240px / 7 days
+
+  if (t.tm_min != min_flag) {
+    smallTime(tb, sizeof(tb), t);
+    text(tb, 228, 24, 4, cfg.color1, BG, MR_DATUM, 70);
+    min_flag = t.tm_min;
+  }
+
+  if (t.tm_mday != day_flag) {
+    char date[24];
+    snprintf(date, sizeof(date), "%s", MONTH_LONG[t.tm_mon]);
+    text(date, 12, 24, 4, WHITE, BG, ML_DATUM, 150);
+
+    D().fillRect(0, 44, 240, 196, BG);
+
+    // Weekday row
+    D().fillRect(0, 40, 240, hfont, PANEL);
+    // Convert tm_wday (0=Sun..6=Sat) to Monday-first index (0=Mon..6=Sun)
+    int weekday_MonSun = (t.tm_wday == 0) ? 6 : (t.tm_wday - 1);
+    for (int i = 0; i < 7; i++) {
+      // x, cx - left and right coordinate of the one-day block
+      int x = i * DW, cx = x + DW;
+      text(WEEKDAY_SHORT[i], cx, 40 + hfont/2, font, (i==weekday_MonSun) ? WHITE : cfg.color2, PANEL, MR_DATUM);
+    }
+
+    // Find weekday of the 1st of the month using mktime()
+    struct tm firstDay = t;
+    firstDay.tm_mday = 1;
+    firstDay.tm_hour = 12; // Avoid DST midnight edge cases
+    mktime(&firstDay);
+    // Convert tm_wday (0=Sun..6=Sat) to Monday-first index (0=Mon..6=Sun)
+    int col = (firstDay.tm_wday == 0) ? 6 : (firstDay.tm_wday - 1);
+    int row = 0;
+    int x, cx, y;  // physical coordinates
+
+    int last_day = getDaysInMonth(t.tm_mon, t.tm_year);
+
+    for (int day = 1; day <= last_day; ++day) {
+      y = 80 /* start from */ + 2 /* spacing */ + row * hfont;
+
+      // x, cx - left and right coordinate of the day block
+      x = col * DW, cx = x + DW;
+
+      snprintf(tb, 3, "%d", day); // 1 .. 31
+      // Day color: MUTED, weekends WHITE, today -- cfg.color2 + PANEL BG
+      uint16_t fgcolor = (col>=5) ? WHITE : MUTED; // is weekend?
+      uint16_t bgcolor = BG;
+      if( day == t.tm_mday ) {
+        fgcolor = cfg.color2;
+        D().fillSmoothRoundRect(x, y - hfont/2, DW+6, hfont, 6, PANEL, BG);
+        bgcolor = PANEL;
+      }
+      text(tb, cx, y, font, fgcolor, bgcolor, MR_DATUM);
+      // Move "day cursor"
+      col++;
+      if (col > 6) {
+        col = 0;
+        row++;
+      }
+    }
+
+    day_flag = t.tm_mday;
+  }
+}
+
 
 // ---- 6 Flip: split-flap cards with a fold animation ---------------------------------
 constexpr int FLIP_Y = 34, FLIP_H = 136, FLIP_W = 114, FLIP_MID = FLIP_Y + FLIP_H / 2;
@@ -782,6 +871,7 @@ void faceDraw(int face, const struct tm& t, bool timeValid) {
     case FACE_SIMPLE:   simple(t, force);   break;
     case FACE_FORECAST: forecast(t, force); break;
     case FACE_FLIP:     flip(t, force);     break;
+    case FACE_CALENDAR: calendar(t, force, 4); break;
     case FACE_CUSTOM:   custom(t, force);   break;
     default:            classic(t, force);  break;
   }
