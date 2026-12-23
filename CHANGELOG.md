@@ -4,6 +4,13 @@ All notable SmartClock-OSS changes are recorded here. Versions follow semantic
 versioning. `/version` on the device reports the version it was built as; a
 `-dev` suffix marks a build from an unreleased checkout.
 
+## 1.3.3 - 2026-12-23
+
+### Added
+
+- Added Calendar screen: full-month calendar
+
+
 ## 1.3.2 - 2026-10-17
 
 ### Added
