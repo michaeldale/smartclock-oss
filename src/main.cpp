@@ -27,7 +27,7 @@
 #include "dome.h"
 
 
-#define FW_VERSION "1.3.4-dome1"   // SmartClock-OSS 1.3.2 + NicoleXeon 1.3.4 + glass dome
+#define FW_VERSION "1.3.4-dome2"   // SmartClock-OSS 1.3.2 + NicoleXeon 1.3.4 + glass dome
 #include "build_info.h"   // FW_BUILD: commit, "+" if uncommitted changes, build time
 const char* firmwareVersion() { return FW_VERSION; }
 

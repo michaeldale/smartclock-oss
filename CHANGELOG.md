@@ -4,6 +4,14 @@ All notable SmartClock-OSS changes are recorded here. Versions follow semantic
 versioning. `/version` on the device reports the version it was built as; a
 `-dev` suffix marks a build from an unreleased checkout.
 
+## 1.3.4-dome2 - 2026-12-27
+
+### Added
+
+- Photos: a crop screen opens before each upload. Drag to move, pinch, scroll or
+  use the slider to zoom, rotate, or fit the whole photo with black bars. When
+  adding several photos, the rest can be centre cropped in one go.
+
 ## 1.3.4-dome1 - 2026-12-27
 
 First version for the AliExpress glass dome clock (stock firmware HG V3.1.8),

@@ -147,6 +147,9 @@ a{color:var(--accent)}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:var(--bad);color:#fff}
 #overlay{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(4px);display:none;place-items:center;z-index:10}
 #overlay div{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:24px 28px;text-align:center;box-shadow:var(--shadow);max-width:340px}
+#crop{position:fixed;inset:0;z-index:8;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(4px);display:grid;place-items:center;padding:12px;overflow:auto}
+#crop .card{width:100%;max-width:352px}
+#crop canvas{display:block;width:100%;aspect-ratio:1;border-radius:12px;background:#000;touch-action:none;cursor:grab}
 .spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 12px}
 @keyframes s{to{transform:rotate(360deg)}}
 </style>
@@ -281,7 +284,7 @@ a{color:var(--accent)}
 
   <section class="card settings">
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 18l6-5 4 3 3-2 5 4"/></svg>Photos</h2>
-    <div class="drop" id="phDrop"><strong>Add photos</strong><br><span>or drop them here · cropped to 240 × 240 on this device before upload</span></div>
+    <div class="drop" id="phDrop"><strong>Add photos</strong><br><span>or drop them here · you choose the crop, then they are resized on this device</span></div>
     <input type="file" id="phFile" accept="image/*" multiple hidden>
     <div class="photos" id="phList"></div>
     <div class="meter"><i id="phMeter" style="width:0"></i></div>
@@ -395,6 +398,14 @@ a{color:var(--accent)}
   </form>
   <p class="note">Forgotten it? <button class="linkbtn" onclick="showOnClock()">Show the password on the clock</button> for a minute.</p>
   <div class="msg" id="loginMsg"></div>
+</div></div>
+<div id="crop" hidden><div class="card">
+  <h2 id="crT">Crop photo</h2>
+  <canvas id="crC" width="480" height="480"></canvas>
+  <div class="row"><label for="crZ">Zoom</label><div class="range"><input type="range" id="crZ" min="0" max="1" step="any"></div></div>
+  <div class="btns"><button class="btn" id="crR">Rotate</button><button class="btn" id="crF">Fit whole photo</button></div>
+  <div class="btns"><button class="btn primary" id="crOk">Use photo</button><button class="btn" id="crNo">Skip</button><button class="btn" id="crAll">Centre crop the rest</button></div>
+  <p class="note">Drag to move, pinch or scroll to zoom.</p>
 </div></div>
 <div id="toast"></div>
 <div id="overlay"><div><div class="spin"></div><strong id="ovT">Restarting</strong><div class="note" id="ovS">The page will reconnect automatically.</div></div></div>
@@ -669,24 +680,62 @@ async function loadPhotos(){
     if(d.total){const pct=Math.round(d.used/d.total*100);$('phMeter').style.width=pct+'%';
       $('phNote').textContent=`${d.files.length} photo${d.files.length==1?'':'s'} · storage ${pct}% used (${(d.used/1048576).toFixed(1)} of ${(d.total/1048576).toFixed(1)} MB). Tap the eye to leave a photo out of the slideshow.`}
   }catch(e){}}
-function cropTo240(file){return new Promise((ok,bad)=>{const img=new Image(),url=URL.createObjectURL(file);
-  img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const s=Math.min(img.naturalWidth,img.naturalHeight);
-    c.getContext('2d').drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,240,240);URL.revokeObjectURL(url);
-    c.toBlob(b=>b?ok(b):bad(new Error('Could not encode')),'image/jpeg',0.85)};
+// Decodes once to at most 1200 px, so dragging a large camera photo stays smooth.
+function loadPhoto(file){return new Promise((ok,bad)=>{const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));
+    const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);ok(c)};
   img.onerror=()=>{URL.revokeObjectURL(url);bad(new Error('Not an image'))};img.src=url})}
+// v: rot in quarter turns, z = scale to a 240 px square, x/y = offset of the photo centre.
+const fillZ=c=>240/Math.min(c.width,c.height),fitZ=c=>240/Math.max(c.width,c.height);
+function drawCrop(c,v,out){const g=out.getContext('2d'),k=out.width/240;g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,out.width,out.height);
+  g.setTransform(k,0,0,k,(120+v.x)*k,(120+v.y)*k);g.rotate(v.rot*Math.PI/2);g.scale(v.z,v.z);g.imageSmoothingQuality='high';g.drawImage(c,-c.width/2,-c.height/2)}
+function cropBlob(c,v){return new Promise((ok,bad)=>{const o=document.createElement('canvas');o.width=o.height=240;drawCrop(c,v,o);
+  o.toBlob(b=>b?ok(b):bad(new Error('Could not encode')),'image/jpeg',0.85)})}
+// Resolves to the chosen view, null to skip this photo, or 'all' to centre crop it and the rest.
+function askCrop(c,title,more){return new Promise(done=>{
+  const v={rot:0,z:fillZ(c),x:0,y:0},cv=$('crC'),z=$('crZ'),lo=fitZ(c),hi=fillZ(c)*5,pts=new Map();
+  const paint=()=>{const w=(v.rot%2?c.height:c.width)*v.z,h=(v.rot%2?c.width:c.height)*v.z,mx=Math.max(0,(w-240)/2),my=Math.max(0,(h-240)/2);
+    v.x=Math.min(mx,Math.max(-mx,v.x));v.y=Math.min(my,Math.max(-my,v.y));
+    z.value=Math.log(v.z/lo)/Math.log(hi/lo);$('crF').textContent=v.z<fillZ(c)*.999?'Fill the square':'Fit whole photo';drawCrop(c,v,cv)};
+  const zoom=(n,px=0,py=0)=>{n=Math.min(hi,Math.max(lo,n));const k=n/v.z;v.x=px-(px-v.x)*k;v.y=py-(py-v.y)*k;v.z=n;paint()};
+  const at=e=>{const r=cv.getBoundingClientRect(),k=240/r.width;return[(e.clientX-r.left)*k-120,(e.clientY-r.top)*k-120]};
+  const two=()=>{const[a,b]=[...pts.values()];return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,x:(a[0]+b[0])/2,y:(a[1]+b[1])/2}};
+  const end=r=>{$('crop').hidden=true;document.removeEventListener('keydown',key);done(r)};
+  const key=e=>{if(e.key==='Escape')end(null)};
+  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);if(pts.size<2)pts.set(e.pointerId,at(e))};
+  cv.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const n=at(e);
+    if(pts.size===1){pts.set(e.pointerId,n);v.x+=n[0]-o[0];v.y+=n[1]-o[1];paint();return}
+    const a=two();pts.set(e.pointerId,n);const b=two();v.x+=b.x-a.x;v.y+=b.y-a.y;zoom(v.z*b.d/a.d,b.x,b.y)};
+  cv.onpointerup=cv.onpointercancel=e=>pts.delete(e.pointerId);
+  cv.onwheel=e=>{e.preventDefault();const p=at(e);zoom(v.z*Math.exp(-e.deltaY/400),p[0],p[1])};
+  z.oninput=()=>zoom(lo*Math.pow(hi/lo,+z.value));
+  $('crR').onclick=()=>{v.rot=(v.rot+1)%4;[v.x,v.y]=[-v.y,v.x];paint()};
+  $('crF').onclick=()=>{v.x=v.y=0;v.z=v.z<fillZ(c)*.999?fillZ(c):lo;paint()};
+  $('crOk').onclick=()=>end(v);$('crNo').onclick=()=>end(null);$('crAll').onclick=()=>end('all');
+  $('crNo').textContent=more?'Skip':'Cancel';$('crAll').hidden=!more;$('crT').textContent=title;
+  document.addEventListener('keydown',key);$('crop').hidden=false;paint()})}
 async function addPhotos(files){
   if(recovery){toast('Read-only in recovery',1);return}
-  for(const file of files){
+  if(!files.length||!$('crop').hidden)return;
+  const ready=[];let rest=false,sent=0;
+  for(const[i,file]of files.entries()){
+    try{const c=await loadPhoto(file),r=rest?'all':await askCrop(c,files.length>1?`Crop photo ${i+1} of ${files.length}`:'Crop photo',i<files.length-1);
+      if(!r)continue;if(r==='all')rest=true;
+      ready.push([file,await cropBlob(c,r==='all'?{rot:0,z:fillZ(c),x:0,y:0}:r)])
+    }catch(e){toast(file.name+': '+e.message,1)}}
+  for(const[file,blob]of ready){
     const tile=document.createElement('div');tile.className='ph busy';tile.textContent='Uploading…';$('phList').prepend(tile);
-    try{const blob=await cropTo240(file);
+    try{
       const base=(file.name.replace(/\.[^.]*$/,'').toLowerCase().replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'')||'photo').slice(0,14);
       const name=base+'-'+Date.now().toString(36).slice(-5)+'.jpg';
       const fd=new FormData();fd.append('photo',blob,name);
       const r=await fetch('/api/photos/upload',{method:'POST',body:fd});const t=await r.text();
       if(!r.ok||t!=='OK')throw new Error(t||'Upload failed');
+      sent++;
     }catch(e){toast(file.name+': '+e.message,1)}
     tile.remove()}
-  toast('Photos updated');loadPhotos()}
+  if(sent){if(sent===ready.length)toast(sent===1?'Photo added':sent+' photos added');loadPhotos()}}
 const phDrop=$('phDrop');
 phDrop.onclick=()=>$('phFile').click();$('phFile').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
 phDrop.ondragover=e=>{e.preventDefault();phDrop.classList.add('over')};phDrop.ondragleave=()=>phDrop.classList.remove('over');
