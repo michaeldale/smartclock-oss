@@ -21,9 +21,11 @@ struct Config {
   bool   celsius     = true;
   bool   hour12      = false;
   bool   mile        = true;
-  int    theme       = 0;            // 0=Classic 1=Weather 2=Photo 3=Dial 4=Simple 5=Forecast 6=Flip
+  int    theme       = 0;            // 0=Classic 1=Weather 2=Photo 3=Dial 4=Simple 5=Forecast 6=Flip 7=Calendar
   int    themeInterval = 10;         // seconds; 0 = no rotation
-  int    faceMask    = 0x7f;         // bit n set = face n takes part in rotation
+  int    faceMask    = 0xff;         // bit n set = face n takes part in rotation
+  int    homeFace    = -1;           // -1 = no home face; else face id held for homeInterval
+  int    homeInterval = 0;           // seconds; 0 = disabled (same as themeInterval)
   int    brightness  = 60;           // 0..100
   bool   nightMode   = true;
   bool   nightAuto   = false;          // dim from sunset to sunrise instead of fixed hours
@@ -78,6 +80,8 @@ struct Config {
     theme       = doc["theme"]       | theme;
     themeInterval = doc["themeInterval"] | themeInterval;
     faceMask    = doc["faces"]       | faceMask;
+    homeFace    = doc["homeFace"]    | homeFace;
+    homeInterval = doc["homeInterval"] | homeInterval;
     brightness  = doc["brightness"]  | brightness;
     nightMode   = doc["nightmode"]   | nightMode;
     nightAuto   = doc["nightauto"]   | nightAuto;
@@ -121,6 +125,7 @@ struct Config {
     doc["celsius"] = celsius;     doc["hour12"] = hour12;   doc["mile"] = mile;
     doc["theme"] = theme;         doc["themeInterval"] = themeInterval;
     doc["faces"] = faceMask;
+    doc["homeFace"] = homeFace;   doc["homeInterval"] = homeInterval;
     doc["brightness"] = brightness;
     doc["nightmode"] = nightMode; doc["nightauto"] = nightAuto; doc["nightbrightness"] = nightBrightness;
     doc["starttime"] = startHour; doc["stoptime"] = stopHour;

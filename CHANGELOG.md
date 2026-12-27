@@ -4,6 +4,30 @@ All notable SmartClock-OSS changes are recorded here. Versions follow semantic
 versioning. `/version` on the device reports the version it was built as; a
 `-dev` suffix marks a build from an unreleased checkout.
 
+## 1.3.4-dome1 - 2026-12-27
+
+First version for the AliExpress glass dome clock (stock firmware HG V3.1.8),
+based on SmartClock-OSS 1.3.2. It is not for the SD Pro.
+
+### Added
+
+- Touch pad on GPIO16: tap for the next face, hold to switch the LEDs on or off.
+- LEDs on GPIO12: colour, brightness, night level, and solid, breathe or rainbow.
+- Buzzer on GPIO4: a short beep on touch, which can be turned off.
+- Home face: hold a pinned face longer during rotation. From NicoleXeon's fork.
+- Calendar face and `{ip}` for custom faces. From Ruslan Brest (upstream pull
+  requests 6 and 7).
+
+### Changed
+
+- Defaults are UK time, a 24-hour clock and mph.
+- The update notice warns against installing SD Pro images.
+
+### Fixed
+
+- Calendar face: missing name in the MQTT and photo API face lists, the leap-year
+  calculation, and a cramped weekday row.
+
 ## 1.3.2 - 2026-10-17
 
 ### Added

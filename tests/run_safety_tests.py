@@ -60,7 +60,7 @@ assert setup.index("server.begin()") >= setup.index("startAP()")
 assert setup.index("countPowerCycle()") < setup.index("startAP()")
 assert "LittleFS.setConfig(LittleFSConfig(false))" in source
 assert "WIFI_AP_STA" in source and "WIFI_STA)" not in source
-assert "digitalRead(PIN_BUTTON)" not in source, "GPIO4 must not select recovery (no button fitted)"
+assert "digitalRead(PIN_BUTTON)" not in source, "touch is read in dome.cpp only and must not select recovery"
 assert "WiFi.setAutoReconnect(false)" in source and "STA_TRY_MS" in source
 assert "U_FS" not in handler
 # Every reboot except the one inside safeRestart() must go through safeRestart().

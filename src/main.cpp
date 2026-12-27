@@ -27,7 +27,7 @@
 #include "dome.h"
 
 
-#define FW_VERSION "1.3.2-dome1"   // see CHANGELOG.md
+#define FW_VERSION "1.3.4-dome1"   // SmartClock-OSS 1.3.2 + NicoleXeon 1.3.4 + glass dome
 #include "build_info.h"   // FW_BUILD: commit, "+" if uncommitted changes, build time
 const char* firmwareVersion() { return FW_VERSION; }
 
@@ -372,7 +372,8 @@ String configJson() {
   doc["nightmode"] = cfg.nightMode; doc["starttime"] = cfg.startHour; doc["stoptime"] = cfg.stopHour;
   doc["nightbrightness"] = cfg.nightBrightness; doc["ntp"] = cfg.ntp;
   doc["timezone"] = cfg.timezoneMin; doc["tz"] = cfg.tz; doc["themeInterval"] = cfg.themeInterval;
-  doc["faces"] = cfg.faceMask; doc["nightauto"] = cfg.nightAuto;
+  doc["faces"] = cfg.faceMask; doc["homeFace"] = cfg.homeFace;
+  doc["homeInterval"] = cfg.homeInterval; doc["nightauto"] = cfg.nightAuto;
   doc["ledon"] = cfg.ledOn; doc["ledmode"] = cfg.ledMode; doc["ledcolor"] = cfg.ledColor;
   doc["ledbrightness"] = cfg.ledBrightness; doc["lednight"] = cfg.ledNight; doc["click"] = cfg.click;
   doc["photointerval"] = cfg.photoInterval; doc["photoclock"] = cfg.photoClock;
@@ -401,6 +402,8 @@ String applySetting(const String& key, const String& val) {
   }
   else if (key == "theme")      { cfg.theme = constrain(val.toInt(), 0, FACE_COUNT - 1); faceSince = millis(); }
   else if (key == "themeInterval") cfg.themeInterval = constrain(val.toInt(), 0, 3600);
+  else if (key == "homeFace")   { cfg.homeFace = constrain(val.toInt(), -1, FACE_COUNT - 1); if (cfg.homeFace >= 0) { cfg.faceMask |= 1 << cfg.homeFace; if (cfg.theme == cfg.homeFace) faceSince = millis(); } }
+  else if (key == "homeInterval") cfg.homeInterval = constrain(val.toInt(), 0, 3600);
   else if (key == "brightness") { cfg.brightness = constrain(val.toInt(), 0, 100); setBacklight(cfg.brightness); }
   else if (key == "celsius")    cfg.celsius = (val == "1" || val == "true");
   else if (key == "hour12")     cfg.hour12 = (val == "1" || val == "true");
@@ -411,7 +414,7 @@ String applySetting(const String& key, const String& val) {
   else if (key == "color1")     cfg.color1 = (uint16_t)val.toInt();
   else if (key == "color2")     cfg.color2 = (uint16_t)val.toInt();
   else if (key == "color3")     cfg.color3 = (uint16_t)val.toInt();
-  else if (key == "faces")      cfg.faceMask = constrain(val.toInt(), 0, (1 << FACE_COUNT) - 1);
+  else if (key == "faces")      { cfg.faceMask = constrain(val.toInt(), 0, (1 << FACE_COUNT) - 1); if (cfg.homeFace >= 0 && !(cfg.faceMask >> cfg.homeFace & 1)) cfg.homeFace = -1; }
   else if (key == "mile")       cfg.mile = (val == "1" || val == "true");
   else if (key == "nightauto")  cfg.nightAuto = (val == "1" || val == "true");
   else if (key == "lcd_brightness") cfg.brightness = constrain(val.toInt(), 0, 100);   // stock key
@@ -1062,7 +1065,8 @@ void loop() {
   if (touch == TOUCH_TAP) { advanceFace(false); faceSince = millis(); }   // in RAM only
   if (touch == TOUCH_HOLD) { cfg.ledOn = !cfg.ledOn; cfg.save(); }
   glowUpdate(nightNow);
-  if (cfg.themeInterval > 0 && millis() - faceSince > (uint32_t)cfg.themeInterval * 1000) {
+  uint32_t dwell = (cfg.homeInterval > 0 && cfg.theme == cfg.homeFace) ? (uint32_t)cfg.homeInterval : (uint32_t)cfg.themeInterval;
+  if (cfg.themeInterval > 0 && millis() - faceSince > dwell * 1000) {
     faceSince = millis();
     advanceFace(true);   // in RAM only; the saved face stays the user's choice
   }

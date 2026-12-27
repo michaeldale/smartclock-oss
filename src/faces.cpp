@@ -411,7 +411,7 @@ void calendar(const struct tm& t, bool force, int font = 4) {
     for (int i = 0; i < 7; i++) {
       // x, cx - left and right coordinate of the one-day block
       int x = i * DW, cx = x + DW;
-      text(WEEKDAY_SHORT[i], cx, 40 + hfont/2, font, (i==weekday_MonSun) ? WHITE : cfg.color2, PANEL, MR_DATUM);
+      text(WEEKDAY_SHORT[i], cx - 14, 40 + hfont/2, 2, (i==weekday_MonSun) ? WHITE : cfg.color2, PANEL, MC_DATUM);
     }
 
     // Find weekday of the 1st of the month using mktime()
@@ -424,7 +424,7 @@ void calendar(const struct tm& t, bool force, int font = 4) {
     int row = 0;
     int x, cx, y;  // physical coordinates
 
-    int last_day = getDaysInMonth(t.tm_mon, t.tm_year);
+    int last_day = getDaysInMonth(t.tm_mon, t.tm_year + 1900);
 
     for (int day = 1; day <= last_day; ++day) {
       y = 80 /* start from */ + 2 /* spacing */ + row * hfont;

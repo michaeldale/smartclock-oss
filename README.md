@@ -1,3 +1,24 @@
+# SmartClock-OSS for the glass dome clock
+
+This is a modified SmartClock-OSS for the AliExpress glass dome clock (ESP8266EX, stock
+firmware "HG V3.1.8"). **It is not for the SD Pro**, and SD Pro images are not for this
+clock: GPIO4 is a buzzer here and a button input there.
+
+- `src/dome.cpp`: touch (GPIO16), WS2812 LEDs (GPIO12, three in parallel), buzzer (GPIO4)
+- Tap: next face. Hold: LEDs on or off. LED settings are on the settings page.
+- UK defaults: GMT/BST, 24-hour clock, mph
+- Home face timer from NicoleXeon/smartclock-oss 1.3.4
+- Calendar face and `{ip}` placeholder from Ruslan Brest (rb2), pull requests 6 and 7
+
+The supplied image was built with arduino-cli, ESP8266 core 3.1.2, 4M3M layout, lwIP
+"v2 Lower Memory (no features)" and `build.float=` empty. To stay under the 504 KB update
+limit it also needs `-DNO_GLOBAL_SPIFFS -DSPIFFS=LittleFS`, and `TJPGD_LOAD_SD_LIBRARY`
+commented out in TJpg_Decoder's User_Config.h. The PlatformIO build has not been tried.
+
+The original README follows.
+
+---
+
 # SmartClock-OSS
 
 Open replacement firmware for the "Smart Weather Clock" sold as **SD Pro**: a small

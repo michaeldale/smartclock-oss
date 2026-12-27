@@ -26,7 +26,7 @@ String mqttStatus();
 
 namespace {
 
-const char* const FACE_NAMES[FACE_COUNT] = {"Classic", "Weather", "Photo", "Dial", "Simple", "Forecast", "Flip"};
+const char* const FACE_NAMES[FACE_COUNT] = {"Classic", "Weather", "Photo", "Dial", "Simple", "Forecast", "Flip", "Calendar"};
 uint32_t facesVersion = 1;
 
 bool saveConfig() {

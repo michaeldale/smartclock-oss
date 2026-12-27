@@ -68,7 +68,15 @@ input[type=range]{flex:1;accent-color:var(--accent)}
 .theme.on{border-color:var(--accent);background:var(--accent-soft)}
 .theme.on svg{color:var(--accent)}
 .theme[disabled]{opacity:.45;cursor:not-allowed}
+.twrap{position:relative}
+.twrap .theme{width:100%}
+.home-btn{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:6px;border:0;background:transparent;color:var(--muted);padding:3px;cursor:pointer;display:grid;place-items:center;opacity:.65}
+.home-btn:hover{opacity:1;background:var(--surface2)}
+.home-btn svg{width:14px;height:14px;display:block}
+.home-btn.on{color:var(--accent);opacity:1}
+.home-btn.on svg{fill:currentColor}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#rotBox .chips{margin-bottom:10px}
 .chip{border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:99px;cursor:pointer}
 .chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:12px}
@@ -175,7 +183,11 @@ a{color:var(--accent)}
         <option value="60">1 min</option><option value="300">5 min</option></select>
     </div>
     <div id="rotBox"><span style="font-size:12.5px;color:var(--muted)">Include in rotation (faces without weather or photos are skipped)</span>
-      <div class="chips" id="rotChips"></div></div>
+      <div class="chips" id="rotChips"></div>
+      <div class="row"><span class="lbl">Home face<span class="hint">Hold the pinned face longer (tap its house icon)</span></span>
+        <select class="sm" id="homeInterval" data-key="homeInterval">
+          <option value="0">Off</option><option value="30">30 s</option><option value="60">1 min</option>
+          <option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></div></div>
     <div class="row"><span class="lbl">Brightness</span>
       <div class="range"><input type="range" min="0" max="100" id="brightness" data-key="brightness" data-live><output></output></div></div>
     <div class="row"><span class="lbl">Colours</span>
@@ -461,26 +473,42 @@ function bindInputs(){
       if(key==='city')setTimeout(poll,4000)};
   });
   $('tzCustom').onchange=e=>{const v=e.target.value.trim();if(v)set('tz',v)};
-  $('themeInterval').addEventListener('change',()=>{cfg.themeInterval=$('themeInterval').value;$('rotBox').hidden=!(+cfg.themeInterval>0)});
+  $('themeInterval').addEventListener('change',()=>{cfg.themeInterval=$('themeInterval').value;renderThemes()});
+  $('homeInterval').onchange=async()=>{const v=+$('homeInterval').value;if(await set('homeInterval',v)){cfg.homeInterval=v;if(!v&&+cfg.homeFace>=0&&await set('homeFace',-1))cfg.homeFace=-1;renderThemes()}};
 }
 function nightRows(auto){auto=['1','true'].includes(String(auto));all('.hoursRow').forEach(r=>r.hidden=auto);$('sunRow').hidden=!auto}
 function paintSeg(el,v){el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===String(v)))}
 
+const HOME_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>';
 function renderThemes(){
+  const rotOn=+cfg.themeInterval>0;
   $('themes').innerHTML=THEMES.map(([id,name,svg])=>
-    `<button class="theme${cfg.theme==id?' on':''}" data-id="${id}"><svg viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${name}</button>`).join('');
+    `<div class="twrap"><button class="theme${cfg.theme==id?' on':''}" data-id="${id}"><svg viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${name}</button>`+
+    (rotOn?`<button type="button" class="home-btn${cfg.homeFace==id?' on':''}" data-home="${id}" title="${cfg.homeFace==id?'Remove home face':'Set as home face'}" aria-label="Home face">${HOME_SVG}</button>`:'')+`</div>`).join('');
   all('.theme').forEach(b=>b.onclick=async()=>{if(await set('theme',b.dataset.id)){cfg.theme=+b.dataset.id;renderThemes()}});
-  const mask=cfg.faces===undefined?127:+cfg.faces;
+  all('.home-btn').forEach(b=>b.onclick=async()=>{
+    const id=+b.dataset.home,off=cfg.homeFace==id;
+    if(!await set('homeFace',off?-1:id))return;
+    cfg.homeFace=off?-1:id;
+    if(off){if(await set('homeInterval',0)){cfg.homeInterval=0;$('homeInterval').value=0}}
+    else{
+      cfg.faces=(cfg.faces===undefined?255:+cfg.faces)|(1<<id);
+      if(!(+cfg.homeInterval>0)&&await set('homeInterval',60)){cfg.homeInterval=60;$('homeInterval').value=60}
+    }
+    renderThemes();
+  });
+  const mask=cfg.faces===undefined?255:+cfg.faces;
   $('rotChips').innerHTML=THEMES.map(([id,name])=>`<button class="chip${mask>>id&1?' on':''}" data-id="${id}">${name}</button>`).join('');
-  all('#rotChips .chip').forEach(b=>b.onclick=async()=>{const m=(cfg.faces===undefined?127:+cfg.faces)^(1<<b.dataset.id);
-    if(!m){toast('Keep at least one face',1);return}if(await set('faces',m)){cfg.faces=m;renderThemes()}});
-  $('rotBox').hidden=!(+cfg.themeInterval>0);
+  all('#rotChips .chip').forEach(b=>b.onclick=async()=>{const m=(cfg.faces===undefined?255:+cfg.faces)^(1<<b.dataset.id);
+    if(!m){toast('Keep at least one face',1);return}if(await set('faces',m)){cfg.faces=m;if(+cfg.homeFace>=0&&!(m>>+cfg.homeFace&1)){cfg.homeFace=-1;if(await set('homeInterval',0)){cfg.homeInterval=0;$('homeInterval').value=0}}renderThemes()}});
+  $('rotBox').hidden=!rotOn;
 }
 
 function fillConfig(c){
   cfg=c;renderThemes();
-  for(const k of ['themeInterval','brightness','nightbrightness','ledbrightness','lednight','starttime','stoptime','ntp','city','photointerval']){const el=$(k);if(el&&c[k]!==undefined){el.value=c[k];el.show&&el.show()}}
+  for(const k of ['themeInterval','homeInterval','brightness','nightbrightness','ledbrightness','lednight','starttime','stoptime','ntp','city','photointerval']){const el=$(k);if(el&&c[k]!==undefined){el.value=c[k];el.show&&el.show()}}
   if(![...$('themeInterval').options].some(o=>o.value==String(c.themeInterval))){const o=new Option(c.themeInterval+' s',c.themeInterval);$('themeInterval').add(o);$('themeInterval').value=c.themeInterval}
+  if(c.homeInterval!==undefined&&![...$('homeInterval').options].some(o=>o.value==String(c.homeInterval))){const o=new Option(c.homeInterval+' s',c.homeInterval);$('homeInterval').add(o);$('homeInterval').value=c.homeInterval}
   $('nightmode').checked=!!c.nightmode;$('photoclock').checked=c.photoclock!==false;
   ['facesapi','hacompat','mqtt','ledon','click'].forEach(k=>$(k).checked=!!c[k]);
   paintSeg(document.querySelector('[data-key=ledmode]'),c.ledmode||0);
