@@ -24,9 +24,10 @@
 #include "weather.h"
 #include "faces.h"
 #include "integrations.h"
+#include "dome.h"
 
 
-#define FW_VERSION "1.3.2"   // see CHANGELOG.md
+#define FW_VERSION "1.3.2-dome1"   // see CHANGELOG.md
 #include "build_info.h"   // FW_BUILD: commit, "+" if uncommitted changes, build time
 const char* firmwareVersion() { return FW_VERSION; }
 
@@ -163,8 +164,7 @@ uint32_t faceHoldUntil = 0;   // keep a status screen (e.g. the IP) up until the
 bool brightnessDirty = false;  // settings changed: re-evaluate night dimming now
 bool backlightOff = false;     // switched off over MQTT (not saved)
 
-volatile bool buttonPressed = false;
-IRAM_ATTR void onButton() { buttonPressed = true; }
+bool nightNow = false;         // night dimming is active: the LEDs follow it
 
 // ---------------------------- Backlight (active-low PWM) ---------------------
 void setBacklight(int percent) {
@@ -373,6 +373,8 @@ String configJson() {
   doc["nightbrightness"] = cfg.nightBrightness; doc["ntp"] = cfg.ntp;
   doc["timezone"] = cfg.timezoneMin; doc["tz"] = cfg.tz; doc["themeInterval"] = cfg.themeInterval;
   doc["faces"] = cfg.faceMask; doc["nightauto"] = cfg.nightAuto;
+  doc["ledon"] = cfg.ledOn; doc["ledmode"] = cfg.ledMode; doc["ledcolor"] = cfg.ledColor;
+  doc["ledbrightness"] = cfg.ledBrightness; doc["lednight"] = cfg.ledNight; doc["click"] = cfg.click;
   doc["photointerval"] = cfg.photoInterval; doc["photoclock"] = cfg.photoClock;
   doc["facesapi"] = cfg.facesApi; doc["hacompat"] = cfg.haCompat; doc["mqtt"] = cfg.mqttOn;
   doc["mqtthost"] = cfg.mqttHost; doc["mqttport"] = cfg.mqttPort; doc["mqttuser"] = cfg.mqttUser;
@@ -413,6 +415,12 @@ String applySetting(const String& key, const String& val) {
   else if (key == "mile")       cfg.mile = (val == "1" || val == "true");
   else if (key == "nightauto")  cfg.nightAuto = (val == "1" || val == "true");
   else if (key == "lcd_brightness") cfg.brightness = constrain(val.toInt(), 0, 100);   // stock key
+  else if (key == "ledon")      cfg.ledOn = (val == "1" || val == "true");
+  else if (key == "ledmode")    cfg.ledMode = constrain(val.toInt(), 0, GLOW_MODES - 1);
+  else if (key == "ledcolor")   cfg.ledColor = (uint16_t)val.toInt();
+  else if (key == "ledbrightness") cfg.ledBrightness = constrain(val.toInt(), 0, 100);
+  else if (key == "lednight")   cfg.ledNight = constrain(val.toInt(), 0, 100);
+  else if (key == "click")      cfg.click = (val == "1" || val == "true");
   else if (key == "photointerval") cfg.photoInterval = constrain(val.toInt(), 1, 3600);
   else if (key == "photoclock") cfg.photoClock = (val == "1" || val == "true");
   else if (key == "facesapi")   { cfg.facesApi = (val == "1" || val == "true"); integrationsSettingsChanged(); }
@@ -882,9 +890,7 @@ void startOptionalServices() {
   cfg.load();
   displayBegin();
   drawSetupScreen();
-  // The unit may have no button fitted; GPIO4 is never used to choose recovery.
-  pinMode(PIN_BUTTON, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_BUTTON), onButton, FALLING);
+  domeBegin();   // after displayBegin(): takes the LED pin back from hardware SPI
   if (!cfg.ssid.isEmpty()) staConfigure(cfg.ssid, cfg.password);
   else staConfigure(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASS);
 }
@@ -971,7 +977,7 @@ void serviceMdns() {
   MDNS.addService("http", "tcp", 80);
   MDNS.addServiceTxt("http", "tcp", "model", "SmartClock-OSS");
   MDNS.addServiceTxt("http", "tcp", "version", FW_VERSION);
-  MDNS.addServiceTxt("http", "tcp", "board", "SD Pro (GeekMagic-style)");
+  MDNS.addServiceTxt("http", "tcp", "board", "Glass dome (HG)");
   MDNS.addServiceTxt("http", "tcp", "api", "smartclock-oss");
   MDNS.addServiceTxt("http", "tcp", "path", "/");
   started = true;
@@ -1051,12 +1057,11 @@ void loop() {
     drawSetupScreen();   // a try failed: say why
   }
 
-  static uint32_t lastButton = 0;
-  if (buttonPressed) {                 // button (if fitted) cycles faces
-    buttonPressed = false;
-    // Debounced and not persisted: a noisy or unfitted GPIO4 must not wear flash.
-    if (millis() - lastButton > 300) { lastButton = millis(); advanceFace(false); faceSince = millis(); }
-  }
+  TouchEvent touch = touchPoll();
+  if (touch != TOUCH_NONE) click();
+  if (touch == TOUCH_TAP) { advanceFace(false); faceSince = millis(); }   // in RAM only
+  if (touch == TOUCH_HOLD) { cfg.ledOn = !cfg.ledOn; cfg.save(); }
+  glowUpdate(nightNow);
   if (cfg.themeInterval > 0 && millis() - faceSince > (uint32_t)cfg.themeInterval * 1000) {
     faceSince = millis();
     advanceFace(true);   // in RAM only; the saved face stays the user's choice
@@ -1073,7 +1078,8 @@ void loop() {
     if (timeValid && (t.tm_min != lastBrightMin || brightnessDirty)) {
       brightnessDirty = false;
       lastBrightMin = t.tm_min;
-      setBacklight(backlightOff ? 0 : isNight(t) ? cfg.nightBrightness : cfg.brightness);
+      nightNow = isNight(t);
+      setBacklight(backlightOff ? 0 : nightNow ? cfg.nightBrightness : cfg.brightness);
     }
     if (revealUntil && (int32_t)(millis() - revealUntil) >= 0) { revealUntil = 0; faceInvalidate(); }
     if (!revealUntil && (int32_t)(millis() - faceHoldUntil) >= 0) faceDraw(cfg.theme, t, timeValid);

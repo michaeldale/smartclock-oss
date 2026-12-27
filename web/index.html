@@ -187,6 +187,22 @@ a{color:var(--accent)}
   </section>
 
   <section class="card settings">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>LEDs &amp; touch</h2>
+    <div class="row"><label for="ledon">LEDs on<span class="hint">Or hold the touch pad for a second</span></label>
+      <label class="switch"><input type="checkbox" id="ledon" data-key="ledon"><span></span></label></div>
+    <div class="row"><span class="lbl">Effect</span>
+      <div class="seg" data-key="ledmode"><button data-v="0">Solid</button><button data-v="1">Breathe</button><button data-v="2">Rainbow</button></div></div>
+    <div class="row"><label for="ledcolor">Colour<span class="hint">Not used by Rainbow</span></label>
+      <input type="color" id="ledcolor" data-key="ledcolor" data-rgb565></div>
+    <div class="row"><span class="lbl">Brightness</span>
+      <div class="range"><input type="range" min="0" max="100" id="ledbrightness" data-key="ledbrightness"><output></output></div></div>
+    <div class="row"><span class="lbl">At night<span class="hint">0% turns them off</span></span>
+      <div class="range"><input type="range" min="0" max="100" id="lednight" data-key="lednight"><output></output></div></div>
+    <div class="row"><label for="click">Beep on touch<span class="hint">Tap the pad for the next face</span></label>
+      <label class="switch"><input type="checkbox" id="click" data-key="click"><span></span></label></div>
+  </section>
+
+  <section class="card settings">
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>Night mode</h2>
     <div class="row"><label for="nightmode">Dim at night<span class="hint">Lower the backlight while it is dark</span></label>
       <label class="switch"><input type="checkbox" id="nightmode" data-key="nightmode"><span></span></label></div>
@@ -231,8 +247,8 @@ a{color:var(--accent)}
 
   <section class="card settings">
     <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg>Weather</h2>
-    <div class="field" style="margin-top:0"><label for="city">City</label><input type="text" id="city" data-key="city" placeholder="Sydney, AU">
-      <span class="hint" id="wxLoc" style="font-size:12.5px;color:var(--muted)">A city name, optionally with a country code: “Sydney, AU”.</span></div>
+    <div class="field" style="margin-top:0"><label for="city">City</label><input type="text" id="city" data-key="city" placeholder="London, GB">
+      <span class="hint" id="wxLoc" style="font-size:12.5px;color:var(--muted)">A city name, optionally with a country code: “London, GB”.</span></div>
     <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
       <span class="lbl">Last update<span class="hint" id="wxAge">—</span></span>
       <button class="btn" id="wxSyncBtn" onclick="syncWeather()">Sync now</button></div>
@@ -414,8 +430,8 @@ async function checkUpdate(current){
   if(!rel){try{const r=await fetch('https://api.github.com/repos/'+REPO+'/releases/latest');if(!r.ok)return;
     const j=await r.json();rel={tag:j.tag_name,url:j.html_url};try{localStorage.setItem('scRel',JSON.stringify({at:Date.now(),rel}))}catch(e){}}catch(e){return}}
   const b=$('updBanner');
-  if(rel&&newer(rel.tag,current)){b.hidden=false;b.innerHTML='<strong>Update available:</strong> '+rel.tag.replace(/</g,'')+
-    ' (you have '+current+'). <a href="'+encodeURI(rel.url)+'" target="_blank" rel="noopener">Download it</a>, then install it from the Firmware update card.'}
+  if(rel&&newer(rel.tag,current)){b.hidden=false;b.innerHTML='<strong>SmartClock-OSS '+rel.tag.replace(/</g,'')+
+    ' is out</strong> (this is '+current+'). <a href="'+encodeURI(rel.url)+'" target="_blank" rel="noopener">See what is new</a>, but do not install it here: it is for the SD Pro and drives the buzzer pin as a button.'}
   else b.hidden=true}
 const form=o=>({method:'POST',body:new URLSearchParams(o)});
 async function set(key,value){
@@ -459,12 +475,13 @@ function renderThemes(){
 
 function fillConfig(c){
   cfg=c;renderThemes();
-  for(const k of ['themeInterval','brightness','nightbrightness','starttime','stoptime','ntp','city','photointerval']){const el=$(k);if(el&&c[k]!==undefined){el.value=c[k];el.show&&el.show()}}
+  for(const k of ['themeInterval','brightness','nightbrightness','ledbrightness','lednight','starttime','stoptime','ntp','city','photointerval']){const el=$(k);if(el&&c[k]!==undefined){el.value=c[k];el.show&&el.show()}}
   if(![...$('themeInterval').options].some(o=>o.value==String(c.themeInterval))){const o=new Option(c.themeInterval+' s',c.themeInterval);$('themeInterval').add(o);$('themeInterval').value=c.themeInterval}
   $('nightmode').checked=!!c.nightmode;$('photoclock').checked=c.photoclock!==false;
-  ['facesapi','hacompat','mqtt'].forEach(k=>$(k).checked=!!c[k]);
+  ['facesapi','hacompat','mqtt','ledon','click'].forEach(k=>$(k).checked=!!c[k]);
+  paintSeg(document.querySelector('[data-key=ledmode]'),c.ledmode||0);
   ['mqtthost','mqttuser','mqttbase'].forEach(k=>$(k).value=c[k]||'');$('mqttport').value=c.mqttport||1883;
-  ['color1','color2','color3'].forEach(k=>$(k).value=hex565(c[k]||0));
+  ['color1','color2','color3','ledcolor'].forEach(k=>$(k).value=hex565(c[k]||0));
   paintSeg(document.querySelector('[data-key=hour12]'),c.hour12?1:0);
   paintSeg(document.querySelector('[data-key=celsius]'),c.celsius?1:0);
   paintSeg(document.querySelector('[data-key=mile]'),c.mile?1:0);
@@ -499,7 +516,7 @@ function fillStatus(s){
   $('sunTimes').textContent=s.sunset?'Dims at sunset '+s.sunset+', brightens at sunrise '+s.sunrise:'Needs weather for your city (see Weather)';
   const ago=s.weatherAge;
   $('wxAge').textContent=ago===undefined?(s.weatherError?'Not yet: '+s.weatherError:'Not yet'):ago<60?'Just now':ago<3600?Math.floor(ago/60)+' min ago':Math.floor(ago/3600)+' h ago';
-  $('wxLoc').textContent=s.weatherError&&!s.weather?'⚠ '+s.weatherError:s.location?'Found: '+s.location:'A city name, optionally with a country code: “Sydney, AU”.';
+  $('wxLoc').textContent=s.weatherError&&!s.weather?'⚠ '+s.weatherError:s.location?'Found: '+s.location:'A city name, optionally with a country code: “London, GB”.';
   $('tUp').textContent='Up '+up(s.uptime);$('tDev').textContent=(s.heap/1024).toFixed(1)+' KB free';
   $('sIp').textContent=s.ip||'—';$('sHost').innerHTML=`<a href="http://${s.mdns}/">${s.mdns}</a>`;$('sAp').textContent='Smart Weather Clock · '+s.apIp;
   $('sFs').textContent=s.storageReady?'Mounted':s.storageMountFailed?'Could not mount':'Not started';

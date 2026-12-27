@@ -14,8 +14,10 @@
 #define BL_PWM_RANGE 1023   // stock uses analogWriteRange(1023)
 // Stock maps: analogWrite(5, 1023 - brightnessPercentApprox*10)
 
-// ---- Button: active-low, INPUT_PULLUP, interrupt on FALLING ----
-#define PIN_BUTTON      4   // D2
+// ---- Glass dome clock ("HG" board, stock V3.1.8), all confirmed on the device ----
+#define PIN_BUTTON     16   // D0: capacitive touch, active-low, no interrupt on GPIO16
+#define PIN_BUZZER      4   // D2: passive buzzer, tone(); idle LOW. The SD Pro has a button here
+#define PIN_LED        12   // D6: WS2812 (GRB), three LEDs in parallel on one data line
 
 // Display geometry
 #define TFT_W 240
